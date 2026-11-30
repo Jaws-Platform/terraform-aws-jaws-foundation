@@ -205,9 +205,58 @@ locals {
     ],
   )
 
+  # Owners-only: nobody but the admins may touch the bucket at all.
+  owners_only_statements = [
+    {
+      Sid       = "DenyAllButTheAdmins"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource = [
+        local.bucket_arn,
+        "${local.bucket_arn}/*",
+      ]
+      Condition = {
+        ArnNotEquals = {
+          "aws:PrincipalArn" = var.admin_principal_arns
+        }
+      }
+    },
+  ]
+
+  # The person check: of the sessions of an admin role, only the named people
+  # pass. For an Identity Center session aws:userid is `<role ID>:<user name>`.
+  # Both conditions sit in one statement, so they AND together.
+  session_roles = sort(keys(var.admin_sessions))
+  session_statements = [
+    for i, role in local.session_roles : {
+      Sid       = "DenyOtherSessionsOf${i}"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource = [
+        local.bucket_arn,
+        "${local.bucket_arn}/*",
+      ]
+      Condition = {
+        ArnEquals = {
+          "aws:PrincipalArn" = role
+        }
+        StringNotLike = {
+          "aws:userid" = [for n in var.admin_sessions[role] : "*:${n}"]
+        }
+      }
+    }
+  ]
+
   bucket_policy = {
-    Version   = "2012-10-17"
-    Statement = concat([local.insecure_transport], [for st in local.hardened_statements : st if local.hardened])
+    Version = "2012-10-17"
+    Statement = concat(
+      [local.insecure_transport],
+      [for st in local.hardened_statements : st if local.hardened],
+      var.owners_only ? local.owners_only_statements : [],
+      local.session_statements,
+    )
   }
 }
 

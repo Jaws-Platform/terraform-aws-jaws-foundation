@@ -32,6 +32,39 @@ project=<project>/env=<env>/<project>-<env>.tfstate
 The `tfstate/*` policies in [`ci-policies`](https://registry.terraform.io/modules/Jaws-Platform/jaws-ci/aws/latest/submodules/ci-policies) scope CI roles to one key
 or one prefix, so a stack's roles can only read and write its own state.
 
+## Modes and the person check
+
+The bucket policy has three modes. Every mode denies insecure transport.
+
+| Mode | Set by | Effect |
+| --- | --- | --- |
+| TLS-only | nothing (the default) | Only the `DenyInsecureTransport` statement. |
+| Hardened | `prefix_access` | Per-prefix read and write access, as described below. |
+| Owners-only | `owners_only = true` | One more `Deny` of `s3:*` on the bucket and its objects, `DenyAllButTheAdmins`, to everyone but `admin_principal_arns`. Cannot be combined with `prefix_access`. |
+
+Both `prefix_access` and `owners_only` need a non-empty `admin_principal_arns`.
+
+### The person check
+
+An admin role can have many sessions, for example every person who can assume
+an Identity Center permission set. `admin_sessions` narrows an admin role to
+named people. It maps an admin ARN (which must also be in
+`admin_principal_arns`) to the session names that may use it:
+
+```hcl
+admin_sessions = {
+  "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef" = ["owner-one", "owner-two"]
+}
+```
+
+For each key, sorted, the policy adds a `DenyOtherSessionsOf<i>` statement that
+denies `s3:*` on the bucket and its objects when `aws:PrincipalArn` equals the
+key **and** `aws:userid` matches none of `*:<name>`. Both conditions sit in one
+statement, so they AND together. For an Identity Center session `aws:userid` is
+`<role ID>:<user name>`. Names must be non-empty and must not contain `*` or
+`?`. An empty `admin_sessions` changes nothing. It needs the hardened or the
+owners-only mode.
+
 ## Hardened bucket policy
 
 IAM policies on the CI roles only bound those roles. Any other principal in
@@ -145,8 +178,10 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | name | Name of the Terraform state bucket, for example `acme-tfstate`. Also the value of its `Name` tag. | `string` | n/a | yes |
-| admin\_principal\_arns | IAM principal ARNs exempt from every deny in the bucket policy except TLS, for example the admin user and the role that applies this bucket. Being exempt grants nothing; the principal's own IAM policies still decide what it can do. Required when `prefix_access` is set, so the policy can always be changed by someone. | `list(string)` | `[]` | no |
+| admin\_principal\_arns | IAM principal ARNs exempt from every deny in the bucket policy except TLS, for example the admin user and the role that applies this bucket. Being exempt grants nothing; the principal's own IAM policies still decide what it can do. Used in the hardened and owners-only modes; required when `prefix_access` or `owners_only` is set, so the policy can always be changed by someone. | `list(string)` | `[]` | no |
+| admin\_sessions | The person check: map of an admin principal ARN to the session names that may use it. Sessions of that role whose `aws:userid` does not end in `:<name>` for one of the names are denied everything. For an Identity Center session `aws:userid` is `<role ID>:<user name>`. Only meaningful in the hardened and owners-only modes. | `map(list(string))` | `{}` | no |
 | component | Value of the `Component` tag on the bucket. | `string` | `"terraform-state"` | no |
+| owners\_only | Owners-only mode: deny `s3:*` on the bucket and its objects to everyone but `admin_principal_arns` (TLS is still required). Cannot be combined with `prefix_access`. | `bool` | `false` | no |
 | prefix\_access | Hardens the bucket policy when set: map of state key prefix to the principals that may `read` and `write` objects under it. Each key matches `<key>*`, so a full state key such as `project=infra/env=prod/infra-prod.tfstate` also covers its `.tflock`. Everyone else, including principals with `s3:*`, is denied object access; readers may only write `.tflock` objects. Leave empty for a TLS-only policy. | <pre>map(object({<br/>    read  = optional(list(string), [])<br/>    write = optional(list(string), [])<br/>  }))</pre> | `{}` | no |
 
 ## Outputs

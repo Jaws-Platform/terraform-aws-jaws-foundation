@@ -2,19 +2,15 @@
 
 Part of [`Jaws-Platform/jaws-foundation/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest) · [Registry](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest/submodules/identity-center-access) · [Source](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/tree/main/modules/identity-center-access)
 
-One IAM Identity Center user with one permission set in one AWS account, and
-optionally in the organization's other accounts: a person's short-lived console and CLI access, with no IAM user and no access
-key. It creates:
+Several IAM Identity Center users, permission sets and assignments: people's
+short-lived console and CLI access, with no IAM user and no access key. It
+creates:
 
-- the user in the instance's identity store (no groups: with one person, a
-  group is a layer that adds nothing);
-- a permission set, `AdministratorAccess` with one-hour sessions by default,
-  with its managed policies attached;
-- the assignment of the permission set to the user in `account_id`;
-- the same assignment in each of `additional_account_ids` (none by default),
-  for an organization with more than one account;
-- a lookup of the IAM role Identity Center provisions for the assignment,
-  exported as `role_arn`.
+- each user in the instance's identity store (no groups);
+- each permission set, with its managed policies and optional inline policy;
+- each assignment of a permission set to a user in an account (`assignments`);
+- a lookup of the IAM role Identity Center provisions for each permission set
+  in the provider's account, exported as `role_arns`.
 
 The person signs in at the instance's AWS access portal and, from the CLI,
 with `aws sso login`. The CLI and SDKs renew the permission set's credentials
@@ -43,41 +39,49 @@ Identity Center provisions the permission set as an IAM role named
 `/aws-reserved/sso.amazonaws.com/`. AWS generates the suffix, and IAM refuses
 edits to the role, so nothing outside Identity Center can change it.
 
-`role_arn` is that role's full ARN, path included, which is what
+`role_arns` holds, per permission set, that role's full ARN, path included, which is what
 `aws:PrincipalArn` holds in a bucket policy. IAM can take a moment to list a
 new role, so it may be null right after the first apply: run
 `terraform apply -refresh-only` to fill it in.
+The lookup covers the provider's account only.
 
 ## Lifecycle
 
-The user and the permission set have `prevent_destroy`. Recreating the
-permission set provisions a new role with a new suffix, which breaks every
-policy that names the old ARN; recreating the user drops its registered MFA
-devices. To remove either on purpose, `terraform state rm` it first.
+The permission sets have `prevent_destroy`. Recreating one (for example by
+renaming its `name`) provisions a new role with a new suffix, which breaks
+every policy that names the old ARN; to remove one on purpose,
+`terraform state rm` it first. Users have no such guard: removing a key from
+`users` deletes the user and their registered MFA devices.
 
-`permission_set_name` is limited to `A-Z a-z 0-9 _ -` so it can be matched in
-the role lookup without escaping.
+Each permission set `name` is limited to `A-Z a-z 0-9 _ -` so it can be
+matched in the role lookup without escaping.
 
 ## Usage
 
 ```hcl
-data "aws_caller_identity" "current" {}
 data "aws_ssoadmin_instances" "this" {}
 
-module "admin" {
+module "access" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/identity-center-access"
   version = "0.2.0" # x-release-please-version
 
   instance_arn      = one(data.aws_ssoadmin_instances.this.arns)
   identity_store_id = one(data.aws_ssoadmin_instances.this.identity_store_ids)
-  account_id        = data.aws_caller_identity.current.account_id
 
-  user = {
-    user_name   = "jane.doe"
-    given_name  = "Jane"
-    family_name = "Doe"
-    email       = "jane.doe@example.com"
+  users = {
+    jane = { given_name = "Jane", family_name = "Doe", email = "jane@example.com" }
   }
+
+  permission_sets = {
+    administrator = {
+      name                = "AdministratorAccess"
+      managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    }
+  }
+
+  assignments = [
+    { user = "jane", permission_set = "administrator", account_id = "111111111111" },
+  ]
 }
 ```
 
@@ -104,35 +108,29 @@ No modules.
 | Name | Type |
 | ---- | ---- |
 | [aws_identitystore_user.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/identitystore_user) | resource |
-| [aws_ssoadmin_account_assignment.additional](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssoadmin_account_assignment) | resource |
 | [aws_ssoadmin_account_assignment.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssoadmin_account_assignment) | resource |
 | [aws_ssoadmin_managed_policy_attachment.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssoadmin_managed_policy_attachment) | resource |
 | [aws_ssoadmin_permission_set.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssoadmin_permission_set) | resource |
+| [aws_ssoadmin_permission_set_inline_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssoadmin_permission_set_inline_policy) | resource |
 | [aws_iam_roles.provisioned](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_roles) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| account\_id | The AWS account the user gets the permission set in, as a 12-digit string. | `string` | n/a | yes |
+| assignments | Which user gets which permission set in which account: `user` is a key of `users`, `permission_set` a key of `permission_sets`, `account_id` a 12-digit string. Identity Center provisions the set's role in each account; `role_arns` is the role in the account the provider runs in only. | <pre>list(object({<br/>    user           = string<br/>    permission_set = string<br/>    account_id     = string<br/>  }))</pre> | n/a | yes |
 | identity\_store\_id | ID of the instance's identity store, from `data.aws_ssoadmin_instances` (for example `d-0123456789`). | `string` | n/a | yes |
 | instance\_arn | ARN of the IAM Identity Center organization instance, from `data.aws_ssoadmin_instances` (for example `arn:aws:sso:::instance/ssoins-0123456789abcdef`). The instance must already be enabled in the console; this module cannot create one. | `string` | n/a | yes |
-| user | The one Identity Center user who gets the permission set. `display_name` defaults to `<given_name> <family_name>`. The user is created without a password: set one at first sign-in through Identity Center's email one-time password, or generate one in the console. | <pre>object({<br/>    user_name    = string<br/>    given_name   = string<br/>    family_name  = string<br/>    email        = string<br/>    display_name = optional(string)<br/>  })</pre> | n/a | yes |
-| additional\_account\_ids | Other AWS accounts of the organization the user gets the same permission set in, as 12-digit strings. Identity Center provisions the permission set's role in each; `role_arn` is still the role in the account the provider runs in, so read another account's role ARN there (`aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/`). | `list(string)` | `[]` | no |
-| managed\_policy\_arns | Managed policies attached to the permission set. Defaults to `AdministratorAccess`. | `list(string)` | <pre>[<br/>  "arn:aws:iam::aws:policy/AdministratorAccess"<br/>]</pre> | no |
-| permission\_set\_description | Description of the permission set. | `string` | `"Administrator access for the account owner"` | no |
-| permission\_set\_name | Name of the permission set. Identity Center provisions its IAM role as `AWSReservedSSO_<name>_<suffix>`, and the CLI profile's `sso_role_name` is this name. | `string` | `"AdministratorAccess"` | no |
-| session\_duration | How long each set of credentials (and each console session) from the permission set lasts, as an ISO-8601 duration in whole hours from `PT1H` to `PT12H`. The AWS CLI and SDKs renew credentials until the Identity Center sign-in itself expires. | `string` | `"PT1H"` | no |
+| permission\_sets | The permission sets, keyed by a caller-chosen key (the key is part of resource addresses, so renaming it recreates nothing in AWS but moves state). `name` is the permission set's name: Identity Center provisions its IAM role as `AWSReservedSSO_<name>_<suffix>`, and a CLI profile's `sso_role_name` is this name. `session_duration` is whole hours from `PT1H` to `PT12H`. | <pre>map(object({<br/>    name                = string<br/>    description         = optional(string, "")<br/>    session_duration    = optional(string, "PT1H")<br/>    managed_policy_arns = list(string)<br/>    inline_policy       = optional(string)<br/>  }))</pre> | n/a | yes |
+| users | The Identity Center users, keyed by user name (1-128 characters from `A-Z a-z 0-9 + = , . @ _ -`, which is what the person signs in to the access portal with). `display_name` defaults to `<given_name> <family_name>`. Users are created without a password: the person sets one at first sign-in through Identity Center's email one-time password. Removing a key deletes the user, and with it their registered MFA devices. | <pre>map(object({<br/>    given_name   = string<br/>    family_name  = string<br/>    email        = string<br/>    display_name = optional(string)<br/>  }))</pre> | n/a | yes |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
-| account\_ids | Every account the user has the permission set in: `account_id` first, then `additional_account_ids` in order. |
-| permission\_set\_arn | ARN of the permission set. |
-| permission\_set\_name | Name of the permission set: the `sso_role_name` of an AWS CLI profile. |
-| role\_arn | Full ARN, path included, of the IAM role Identity Center provisioned for the permission set (`arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<name>_<suffix>`): the value `aws:PrincipalArn` takes in bucket policies. Null until IAM lists the role; run `terraform apply -refresh-only` if it is null after the first apply. |
-| session\_duration | Session duration of the permission set, as an ISO-8601 duration. |
-| user\_id | Identity store ID of the user. |
-| user\_name | User name the person signs in to the access portal with. |
+| permission\_sets | Each permission set's ARN, name (the `sso_role_name` of an AWS CLI profile) and session duration, keyed like `var.permission_sets`. |
+| role\_arns | Full ARN, path included, of the IAM role Identity Center provisioned for each permission set in the provider's account (`arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<name>_<suffix>`): the value `aws:PrincipalArn` takes in bucket policies. Null until IAM lists the role (or if the set is not assigned in that account); run `terraform apply -refresh-only` if it is null after the first apply. |
+| role\_name\_patterns | Regular expression matching each permission set's provisioned role name, keyed like `var.permission_sets`. |
+| role\_path\_prefix | IAM path of every role Identity Center provisions. |
+| user\_ids | Identity store ID of each user, keyed by user name. |
 <!-- END_TF_DOCS -->
