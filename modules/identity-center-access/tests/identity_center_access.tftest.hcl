@@ -3,279 +3,358 @@ mock_provider "aws" {
 
   mock_resource "aws_identitystore_user" {
     defaults = {
-      user_id = "90676d2e5d-11111111-2222-3333-4444-555555555555"
+      id          = "d-0123456789/90676d2e5d-11111111-2222-3333-4444-555555555555"
+      user_id     = "90676d2e5d-11111111-2222-3333-4444-555555555555"
+      region      = "us-east-1"
+      user_status = "ENABLED"
     }
   }
 
   mock_resource "aws_ssoadmin_permission_set" {
     defaults = {
-      arn = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef"
+      arn          = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef"
+      id           = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef,arn:aws:sso:::instance/ssoins-0123456789abcdef"
+      region       = "us-east-1"
+      created_date = "2026-01-01T00:00:00Z"
     }
   }
+}
 
-  mock_data "aws_iam_roles" {
-    defaults = {
-      arns  = ["arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef"]
-      names = ["AWSReservedSSO_AdministratorAccess_0123456789abcdef"]
-    }
+override_data {
+  override_during = plan
+  target          = data.aws_iam_roles.provisioned["administrator"]
+  values = {
+    arns  = ["arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef"]
+    names = ["AWSReservedSSO_AdministratorAccess_0123456789abcdef"]
+  }
+}
+
+override_data {
+  override_during = plan
+  target          = data.aws_iam_roles.provisioned["read_only"]
+  values = {
+    arns  = ["arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_ReadOnlyAccess_0123456789abcdef"]
+    names = ["AWSReservedSSO_ReadOnlyAccess_0123456789abcdef"]
   }
 }
 
 variables {
   instance_arn      = "arn:aws:sso:::instance/ssoins-0123456789abcdef"
   identity_store_id = "d-0123456789"
-  account_id        = "123456789012"
 
-  user = {
-    user_name   = "example-org"
-    given_name  = "Jane"
-    family_name = "Doe"
-    email       = "owner@example.com"
+  users = {
+    alice = {
+      given_name  = "Alice"
+      family_name = "Example"
+      email       = "alice@example.com"
+    }
+    bob = {
+      given_name   = "Bob"
+      family_name  = "Example"
+      email        = "bob@example.com"
+      display_name = "Bob E."
+    }
   }
+
+  permission_sets = {
+    administrator = {
+      name                = "AdministratorAccess"
+      description         = "Administrator access"
+      managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    }
+    read_only = {
+      name                = "ReadOnlyAccess"
+      session_duration    = "PT8H"
+      managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+      inline_policy       = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    }
+  }
+
+  assignments = [
+    { user = "alice", permission_set = "administrator", account_id = "111111111111" },
+    { user = "alice", permission_set = "read_only", account_id = "222222222222" },
+    { user = "bob", permission_set = "read_only", account_id = "222222222222" },
+  ]
 }
 
-run "defaults_grant_administrator_access_for_one_hour" {
+run "two_users_two_sets_assignments_across_accounts" {
   command = plan
 
   assert {
-    condition     = aws_ssoadmin_permission_set.this.name == "AdministratorAccess"
-    error_message = "the permission set must default to AdministratorAccess"
-  }
-
-  assert {
-    condition     = aws_ssoadmin_permission_set.this.session_duration == "PT1H"
-    error_message = "sessions must default to one hour"
-  }
-
-  assert {
-    condition     = keys(aws_ssoadmin_managed_policy_attachment.this) == ["arn:aws:iam::aws:policy/AdministratorAccess"]
-    error_message = "the AdministratorAccess managed policy, and only it, must be attached by default"
-  }
-
-  assert {
-    condition     = aws_ssoadmin_permission_set.this.tags == tomap({ Component = "identity-center-access" })
-    error_message = "the permission set must carry the Component tag"
-  }
-}
-
-run "one_user_assigned_in_one_account" {
-  command = plan
-
-  assert {
-    condition     = aws_ssoadmin_account_assignment.this.principal_type == "USER"
-    error_message = "the permission set must be assigned to the user directly, not to a group"
-  }
-
-  assert {
-    condition     = aws_ssoadmin_account_assignment.this.target_type == "AWS_ACCOUNT" && aws_ssoadmin_account_assignment.this.target_id == "123456789012"
-    error_message = "the assignment must target var.account_id"
-  }
-
-  assert {
-    condition     = aws_ssoadmin_account_assignment.this.principal_id == aws_identitystore_user.this.user_id
-    error_message = "the assignment must be for the module's user"
-  }
-
-  assert {
-    condition     = aws_identitystore_user.this.user_name == "example-org" && aws_identitystore_user.this.display_name == "Jane Doe"
-    error_message = "the user name comes from var.user and the display name defaults to given and family name"
-  }
-
-  assert {
-    condition     = aws_identitystore_user.this.emails[0].value == "owner@example.com" && aws_identitystore_user.this.emails[0].primary == true
-    error_message = "the email must be the user's primary email"
-  }
-}
-
-run "no_other_account_by_default" {
-  command = plan
-
-  assert {
-    condition     = length(aws_ssoadmin_account_assignment.additional) == 0
-    error_message = "without additional_account_ids there must be exactly the one assignment"
-  }
-
-  assert {
-    condition     = output.account_ids == ["123456789012"]
-    error_message = "account_ids must list only account_id by default"
-  }
-}
-
-run "the_same_permission_set_in_other_accounts" {
-  command = plan
-
-  variables {
-    additional_account_ids = ["210987654321", "333333333333"]
-  }
-
-  assert {
-    condition     = toset(keys(aws_ssoadmin_account_assignment.additional)) == toset(["210987654321", "333333333333"])
-    error_message = "there must be one more assignment per additional account, keyed by its ID"
+    condition = toset(keys(aws_ssoadmin_account_assignment.this)) == toset([
+      "alice|administrator|111111111111",
+      "alice|read_only|222222222222",
+      "bob|read_only|222222222222",
+    ])
+    error_message = "assignments must be keyed user|set|account"
   }
 
   assert {
     condition = alltrue([
-      for id, a in aws_ssoadmin_account_assignment.additional :
-      a.target_type == "AWS_ACCOUNT" && a.target_id == id && a.principal_type == "USER" &&
-      a.principal_id == aws_identitystore_user.this.user_id &&
-      a.permission_set_arn == aws_ssoadmin_permission_set.this.arn
+      for k, a in aws_ssoadmin_account_assignment.this :
+      a.principal_id == aws_identitystore_user.this[split("|", k)[0]].user_id &&
+      a.principal_type == "USER" && a.target_type == "AWS_ACCOUNT" && a.target_id == split("|", k)[2]
     ])
-    error_message = "each additional assignment must give the module's user the module's permission set in that account"
+    error_message = "each assignment must target its user and account"
   }
 
   assert {
-    condition     = aws_ssoadmin_account_assignment.this.target_id == "123456789012"
-    error_message = "the first account's assignment must not move"
+    condition     = toset(keys(aws_identitystore_user.this)) == toset(["alice", "bob"]) && aws_identitystore_user.this["alice"].user_name == "alice"
+    error_message = "users are keyed and named by their user name"
   }
 
   assert {
-    condition     = output.account_ids == ["123456789012", "210987654321", "333333333333"]
-    error_message = "account_ids must list account_id, then the additional accounts in order"
+    condition     = aws_identitystore_user.this["alice"].display_name == "Alice Example" && aws_identitystore_user.this["bob"].display_name == "Bob E."
+    error_message = "display name defaults to given and family name"
+  }
+
+  assert {
+    condition     = aws_identitystore_user.this["bob"].emails[0].value == "bob@example.com" && aws_identitystore_user.this["bob"].emails[0].primary == true
+    error_message = "the email must be primary"
   }
 }
 
-run "rejects_an_additional_account_that_repeats_the_first" {
+run "each_set_takes_its_name_duration_and_policies" {
+  command = plan
+
+  assert {
+    condition     = aws_ssoadmin_permission_set.this["read_only"].name == "ReadOnlyAccess" && aws_ssoadmin_permission_set.this["read_only"].session_duration == "PT8H"
+    error_message = "read_only must take its name and duration"
+  }
+
+  assert {
+    condition     = aws_ssoadmin_permission_set.this["administrator"].session_duration == "PT1H" && aws_ssoadmin_permission_set.this["administrator"].name == "AdministratorAccess"
+    error_message = "administrator must default to one hour"
+  }
+
+  assert {
+    condition = toset(keys(aws_ssoadmin_managed_policy_attachment.this)) == toset([
+      "administrator|arn:aws:iam::aws:policy/AdministratorAccess",
+      "read_only|arn:aws:iam::aws:policy/ReadOnlyAccess",
+    ])
+    error_message = "attachments must be keyed set|policy ARN"
+  }
+
+  assert {
+    condition     = aws_ssoadmin_permission_set.this["read_only"].tags == tomap({ Component = "identity-center-access" })
+    error_message = "permission sets must carry the Component tag"
+  }
+}
+
+run "inline_policy_only_where_given" {
+  command = plan
+
+  assert {
+    condition     = keys(aws_ssoadmin_permission_set_inline_policy.this) == ["read_only"]
+    error_message = "only read_only has an inline policy"
+  }
+}
+
+run "outputs" {
+  # Applied against the mock provider (no credentials): the role lookup waits on
+  # the assignments, so its result is unknown in a plan.
+  command = apply
+
+  assert {
+    condition     = output.role_arns["administrator"] == "arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+    error_message = "role_arns must expose the looked-up role"
+  }
+
+  assert {
+    condition     = output.role_name_patterns["read_only"] == "^AWSReservedSSO_ReadOnlyAccess_[0-9a-f]+$"
+    error_message = "role_name_patterns must match the set's role"
+  }
+
+  assert {
+    condition     = output.role_path_prefix == "/aws-reserved/sso.amazonaws.com/"
+    error_message = "role_path_prefix must be Identity Center's reserved path"
+  }
+
+  assert {
+    condition     = toset(keys(output.user_ids)) == toset(["alice", "bob"])
+    error_message = "user_ids must have both users"
+  }
+
+  assert {
+    condition     = output.permission_sets["read_only"].name == "ReadOnlyAccess" && output.permission_sets["read_only"].session_duration == "PT8H"
+    error_message = "permission_sets must expose name and duration"
+  }
+}
+
+run "removing_a_user_plans_its_destroy" {
   command = plan
 
   variables {
-    additional_account_ids = ["123456789012"]
-  }
-
-  expect_failures = [var.additional_account_ids]
-}
-
-run "rejects_a_malformed_additional_account" {
-  command = plan
-
-  variables {
-    additional_account_ids = ["prod"]
-  }
-
-  expect_failures = [var.additional_account_ids]
-}
-
-run "role_lookup_matches_the_permission_set" {
-  command = plan
-
-  assert {
-    condition     = data.aws_iam_roles.provisioned.path_prefix == "/aws-reserved/sso.amazonaws.com/"
-    error_message = "the role lookup must search Identity Center's reserved path"
-  }
-
-  assert {
-    condition     = data.aws_iam_roles.provisioned.name_regex == "^AWSReservedSSO_AdministratorAccess_[0-9a-f]+$"
-    error_message = "the role lookup must match only this permission set's role"
-  }
-}
-
-run "custom_permission_set" {
-  command = plan
-
-  variables {
-    permission_set_name = "ReadOnly"
-    session_duration    = "PT12H"
-    managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
-    user = {
-      user_name    = "example-org"
-      given_name   = "Jane"
-      family_name  = "Doe"
-      email        = "owner@example.com"
-      display_name = "Owner"
+    users = {
+      alice = {
+        given_name  = "Alice"
+        family_name = "Example"
+        email       = "alice@example.com"
+      }
     }
+    assignments = [
+      { user = "alice", permission_set = "administrator", account_id = "111111111111" },
+    ]
   }
 
   assert {
-    condition     = aws_ssoadmin_permission_set.this.session_duration == "PT12H"
-    error_message = "session_duration must be passed through"
-  }
-
-  assert {
-    condition     = keys(aws_ssoadmin_managed_policy_attachment.this) == ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
-    error_message = "managed_policy_arns must replace the default"
-  }
-
-  assert {
-    condition     = aws_identitystore_user.this.display_name == "Owner"
-    error_message = "an explicit display_name must win"
+    condition     = keys(aws_identitystore_user.this) == ["alice"]
+    error_message = "bob must be gone from the plan"
   }
 }
 
-run "rejects_sub_hour_sessions" {
+run "rejects_bad_user_name" {
   command = plan
-
   variables {
-    session_duration = "PT30M"
+    users       = { "bad name" = { given_name = "A", family_name = "B", email = "a@example.com" } }
+    assignments = []
   }
-
-  expect_failures = [var.session_duration]
+  expect_failures = [var.users]
 }
 
-run "rejects_sessions_over_twelve_hours" {
+run "rejects_empty_names" {
   command = plan
-
   variables {
-    session_duration = "PT13H"
+    users       = { alice = { given_name = " ", family_name = "B", email = "a@example.com" } }
+    assignments = []
   }
-
-  expect_failures = [var.session_duration]
+  expect_failures = [var.users]
 }
 
-run "rejects_fractional_hours" {
+run "rejects_bad_email" {
   command = plan
-
   variables {
-    session_duration = "PT1H30M"
+    users       = { alice = { given_name = "A", family_name = "B", email = "not-an-email" } }
+    assignments = []
   }
+  expect_failures = [var.users]
+}
 
-  expect_failures = [var.session_duration]
+run "rejects_bad_set_name" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "Admin.Access", managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_too_long_set_name" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "AdministratorAccessAdministratorAccess", managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_duplicate_set_names" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "Same", managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"] }
+      read_only     = { name = "Same", managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_bad_session_duration_over" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "A", session_duration = "PT13H", managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_bad_session_duration_zero" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "A", session_duration = "PT0H", managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_bad_session_duration_fractional" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "A", session_duration = "PT1H30M", managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_wildcard_policy_arn" {
+  command = plan
+  variables {
+    permission_sets = {
+      administrator = { name = "A", managed_policy_arns = ["arn:aws:iam::aws:policy/*"] }
+    }
+    assignments = []
+  }
+  expect_failures = [var.permission_sets]
+}
+
+run "rejects_assignment_to_unknown_user" {
+  command = plan
+  variables {
+    assignments = [{ user = "carol", permission_set = "administrator", account_id = "111111111111" }]
+  }
+  expect_failures = [var.assignments]
+}
+
+run "rejects_assignment_to_unknown_set" {
+  command = plan
+  variables {
+    assignments = [{ user = "alice", permission_set = "owner", account_id = "111111111111" }]
+  }
+  expect_failures = [var.assignments]
+}
+
+run "rejects_bad_account_id" {
+  command = plan
+  variables {
+    assignments = [{ user = "alice", permission_set = "administrator", account_id = "1234" }]
+  }
+  expect_failures = [var.assignments]
+}
+
+run "rejects_duplicate_assignment" {
+  command = plan
+  variables {
+    assignments = [
+      { user = "alice", permission_set = "administrator", account_id = "111111111111" },
+      { user = "alice", permission_set = "administrator", account_id = "111111111111" },
+    ]
+  }
+  expect_failures = [var.assignments]
 }
 
 run "rejects_a_malformed_instance_arn" {
   command = plan
-
   variables {
     instance_arn = "arn:aws:sso:::instance/ins-0123"
   }
-
   expect_failures = [var.instance_arn]
 }
 
 run "rejects_a_malformed_identity_store_id" {
   command = plan
-
   variables {
     identity_store_id = "0123456789"
   }
-
   expect_failures = [var.identity_store_id]
-}
-
-run "rejects_a_malformed_account_id" {
-  command = plan
-
-  variables {
-    account_id = "12345"
-  }
-
-  expect_failures = [var.account_id]
-}
-
-run "rejects_wildcard_policies" {
-  command = plan
-
-  variables {
-    managed_policy_arns = ["arn:aws:iam::aws:policy/*"]
-  }
-
-  expect_failures = [var.managed_policy_arns]
-}
-
-run "rejects_a_permission_set_name_that_would_need_escaping" {
-  command = plan
-
-  variables {
-    permission_set_name = "Admin.Access"
-  }
-
-  expect_failures = [var.permission_set_name]
 }

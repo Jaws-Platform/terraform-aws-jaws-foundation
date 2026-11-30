@@ -1,34 +1,30 @@
-output "user_id" {
-  description = "Identity store ID of the user."
-  value       = aws_identitystore_user.this.user_id
+output "user_ids" {
+  description = "Identity store ID of each user, keyed by user name."
+  value       = { for k, u in aws_identitystore_user.this : k => u.user_id }
 }
 
-output "user_name" {
-  description = "User name the person signs in to the access portal with."
-  value       = aws_identitystore_user.this.user_name
+output "permission_sets" {
+  description = "Each permission set's ARN, name (the `sso_role_name` of an AWS CLI profile) and session duration, keyed like `var.permission_sets`."
+  value = {
+    for k, s in aws_ssoadmin_permission_set.this : k => {
+      arn              = s.arn
+      name             = s.name
+      session_duration = s.session_duration
+    }
+  }
 }
 
-output "permission_set_arn" {
-  description = "ARN of the permission set."
-  value       = aws_ssoadmin_permission_set.this.arn
+output "role_arns" {
+  description = "Full ARN, path included, of the IAM role Identity Center provisioned for each permission set in the provider's account (`arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<name>_<suffix>`): the value `aws:PrincipalArn` takes in bucket policies. Null until IAM lists the role (or if the set is not assigned in that account); run `terraform apply -refresh-only` if it is null after the first apply."
+  value       = { for k, r in data.aws_iam_roles.provisioned : k => try(one(r.arns), null) }
 }
 
-output "permission_set_name" {
-  description = "Name of the permission set: the `sso_role_name` of an AWS CLI profile."
-  value       = aws_ssoadmin_permission_set.this.name
+output "role_path_prefix" {
+  description = "IAM path of every role Identity Center provisions."
+  value       = local.role_path_prefix
 }
 
-output "session_duration" {
-  description = "Session duration of the permission set, as an ISO-8601 duration."
-  value       = aws_ssoadmin_permission_set.this.session_duration
-}
-
-output "role_arn" {
-  description = "Full ARN, path included, of the IAM role Identity Center provisioned for the permission set (`arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<name>_<suffix>`): the value `aws:PrincipalArn` takes in bucket policies. Null until IAM lists the role; run `terraform apply -refresh-only` if it is null after the first apply."
-  value       = try(one(data.aws_iam_roles.provisioned.arns), null)
-}
-
-output "account_ids" {
-  description = "Every account the user has the permission set in: `account_id` first, then `additional_account_ids` in order."
-  value       = concat([var.account_id], var.additional_account_ids)
+output "role_name_patterns" {
+  description = "Regular expression matching each permission set's provisioned role name, keyed like `var.permission_sets`."
+  value       = local.role_name_patterns
 }
