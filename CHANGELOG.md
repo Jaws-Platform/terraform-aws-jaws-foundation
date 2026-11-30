@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **identity-center-access:** take several users and permission sets per call ([#19](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/issues/19))
+
+### Features
+
+* **identity-center-access:** take several users and permission sets per call ([#19](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/issues/19)) ([3216c16](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/commit/3216c16400a828fb5977b626b89c8f4e0dc65227))
+
 ## [0.2.0](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/compare/v0.1.3...v0.2.0) (2026-11-22)
 
 
