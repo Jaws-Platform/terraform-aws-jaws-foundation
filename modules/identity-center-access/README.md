@@ -2,19 +2,15 @@
 
 Part of [`Jaws-Platform/jaws-foundation/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest) · [Registry](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest/submodules/identity-center-access) · [Source](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/tree/main/modules/identity-center-access)
 
-One IAM Identity Center user with one permission set in one AWS account, and
-optionally in the organization's other accounts: a person's short-lived console and CLI access, with no IAM user and no access
-key. It creates:
+Several IAM Identity Center users, permission sets and assignments: people's
+short-lived console and CLI access, with no IAM user and no access key. It
+creates:
 
-- the user in the instance's identity store (no groups: with one person, a
-  group is a layer that adds nothing);
-- a permission set, `AdministratorAccess` with one-hour sessions by default,
-  with its managed policies attached;
-- the assignment of the permission set to the user in `account_id`;
-- the same assignment in each of `additional_account_ids` (none by default),
-  for an organization with more than one account;
-- a lookup of the IAM role Identity Center provisions for the assignment,
-  exported as `role_arn`.
+- each user in the instance's identity store (no groups);
+- each permission set, with its managed policies and optional inline policy;
+- each assignment of a permission set to a user in an account (`assignments`);
+- a lookup of the IAM role Identity Center provisions for each permission set
+  in the provider's account, exported as `role_arns`.
 
 The person signs in at the instance's AWS access portal and, from the CLI,
 with `aws sso login`. The CLI and SDKs renew the permission set's credentials
@@ -43,41 +39,49 @@ Identity Center provisions the permission set as an IAM role named
 `/aws-reserved/sso.amazonaws.com/`. AWS generates the suffix, and IAM refuses
 edits to the role, so nothing outside Identity Center can change it.
 
-`role_arn` is that role's full ARN, path included, which is what
+`role_arns` holds, per permission set, that role's full ARN, path included, which is what
 `aws:PrincipalArn` holds in a bucket policy. IAM can take a moment to list a
 new role, so it may be null right after the first apply: run
 `terraform apply -refresh-only` to fill it in.
+The lookup covers the provider's account only.
 
 ## Lifecycle
 
-The user and the permission set have `prevent_destroy`. Recreating the
-permission set provisions a new role with a new suffix, which breaks every
-policy that names the old ARN; recreating the user drops its registered MFA
-devices. To remove either on purpose, `terraform state rm` it first.
+The permission sets have `prevent_destroy`. Recreating one (for example by
+renaming its `name`) provisions a new role with a new suffix, which breaks
+every policy that names the old ARN; to remove one on purpose,
+`terraform state rm` it first. Users have no such guard: removing a key from
+`users` deletes the user and their registered MFA devices.
 
-`permission_set_name` is limited to `A-Z a-z 0-9 _ -` so it can be matched in
-the role lookup without escaping.
+Each permission set `name` is limited to `A-Z a-z 0-9 _ -` so it can be
+matched in the role lookup without escaping.
 
 ## Usage
 
 ```hcl
-data "aws_caller_identity" "current" {}
 data "aws_ssoadmin_instances" "this" {}
 
-module "admin" {
+module "access" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/identity-center-access"
   version = "0.2.0" # x-release-please-version
 
   instance_arn      = one(data.aws_ssoadmin_instances.this.arns)
   identity_store_id = one(data.aws_ssoadmin_instances.this.identity_store_ids)
-  account_id        = data.aws_caller_identity.current.account_id
 
-  user = {
-    user_name   = "jane.doe"
-    given_name  = "Jane"
-    family_name = "Doe"
-    email       = "jane.doe@example.com"
+  users = {
+    jane = { given_name = "Jane", family_name = "Doe", email = "jane@example.com" }
   }
+
+  permission_sets = {
+    administrator = {
+      name                = "AdministratorAccess"
+      managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    }
+  }
+
+  assignments = [
+    { user = "jane", permission_set = "administrator", account_id = "111111111111" },
+  ]
 }
 ```
 
