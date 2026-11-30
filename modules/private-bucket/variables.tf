@@ -24,7 +24,7 @@ variable "noncurrent_version_expiration_days" {
 }
 
 variable "current_object_expiration_days" {
-  description = "Expire current objects this many days after they are written, for short-lived data such as task results. `null` keeps them forever."
+  description = "Expire current objects this many days after they are written, for short-lived data such as task results. `null` keeps them forever. The bucket is versioned, so the data itself is removed only when the expired object's old version expires (`noncurrent_version_expiration_days`)."
   type        = number
   default     = null
 
