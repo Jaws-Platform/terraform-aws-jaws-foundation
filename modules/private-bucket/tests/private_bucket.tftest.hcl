@@ -91,6 +91,46 @@ run "lifecycle_custom" {
   }
 }
 
+run "keeps_every_version_when_null" {
+  command = plan
+
+  variables {
+    noncurrent_version_expiration_days = null
+  }
+
+  assert {
+    condition     = [for r in aws_s3_bucket_lifecycle_configuration.this.rule : r.id] == ["abort-incomplete-multipart-uploads"]
+    error_message = "with a null noncurrent expiry, only the multipart-abort rule remains"
+  }
+}
+
+run "null_noncurrent_expiry_keeps_the_current_expiry" {
+  command = plan
+
+  variables {
+    noncurrent_version_expiration_days = null
+    current_object_expiration_days     = 7
+  }
+
+  assert {
+    condition = [for r in aws_s3_bucket_lifecycle_configuration.this.rule : r.id] == [
+      "expire-current-objects",
+      "abort-incomplete-multipart-uploads",
+    ]
+    error_message = "a null noncurrent expiry drops only the noncurrent rule"
+  }
+}
+
+run "rejects_fractional_days" {
+  command = plan
+
+  variables {
+    noncurrent_version_expiration_days = 1.5
+  }
+
+  expect_failures = [var.noncurrent_version_expiration_days]
+}
+
 run "tls_only_policy" {
   command = plan
 

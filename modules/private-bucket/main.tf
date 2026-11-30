@@ -53,18 +53,23 @@ resource "aws_s3_bucket_ownership_controls" "this" {
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
-  # Versioning keeps every overwritten object; old versions are a safety net,
-  # not an archive.
-  rule {
-    id     = "expire-noncurrent-versions"
-    status = "Enabled"
+  # Versioning keeps every overwritten object. By default old versions are a
+  # safety net, and expire. A caller that passes null keeps them all: the
+  # bucket is then an archive of everything it ever held.
+  dynamic "rule" {
+    for_each = var.noncurrent_version_expiration_days == null ? [] : [var.noncurrent_version_expiration_days]
 
-    filter {
-      prefix = ""
-    }
+    content {
+      id     = "expire-noncurrent-versions"
+      status = "Enabled"
 
-    noncurrent_version_expiration {
-      noncurrent_days = var.noncurrent_version_expiration_days
+      filter {
+        prefix = ""
+      }
+
+      noncurrent_version_expiration {
+        noncurrent_days = rule.value
+      }
     }
   }
 

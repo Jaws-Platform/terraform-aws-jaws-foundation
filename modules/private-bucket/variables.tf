@@ -13,13 +13,13 @@ variable "name" {
 }
 
 variable "noncurrent_version_expiration_days" {
-  description = "Overwritten and deleted object versions are kept this many days before they expire."
+  description = "Overwritten and deleted object versions are kept this many days before they expire. `null` keeps every version forever."
   type        = number
   default     = 30
 
   validation {
-    condition     = var.noncurrent_version_expiration_days >= 1 && floor(var.noncurrent_version_expiration_days) == var.noncurrent_version_expiration_days
-    error_message = "noncurrent_version_expiration_days must be a positive integer."
+    condition     = var.noncurrent_version_expiration_days == null || (try(var.noncurrent_version_expiration_days >= 1, false) && try(floor(var.noncurrent_version_expiration_days) == var.noncurrent_version_expiration_days, false))
+    error_message = "noncurrent_version_expiration_days must be a positive integer or null."
   }
 }
 
