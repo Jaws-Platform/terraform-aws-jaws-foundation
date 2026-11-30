@@ -138,7 +138,7 @@ terraform {
 ```hcl
 module "state_bucket" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/tfstate-bucket"
-  version = "0.3.0" # x-release-please-version
+  version = "0.4.0" # x-release-please-version
 
   name = "acme-tfstate"
 }

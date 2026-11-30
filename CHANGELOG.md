@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* **private-bucket:** keep every version when the noncurrent expiry is null ([#21](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/issues/21)) ([0ef4aaf](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/commit/0ef4aaf3d09cb93c0416e4e0f035dcf11dfaa8e8))
+
 ## [0.3.0](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/compare/v0.2.0...v0.3.0) (2026-11-30)
 
 
