@@ -6,13 +6,21 @@ A private S3 bucket for durable project data that must outlive the stack
 that produces it, such as the game records a bot writes. Versioned,
 SSE-S3 encrypted with a bucket key, Block Public Access on,
 `BucketOwnerEnforced`, and a TLS-only bucket policy, or a hardened one. Noncurrent object
-versions expire after `noncurrent_version_expiration_days` (30 by default)
-and incomplete multipart uploads are aborted after 7 days.
+versions expire after `noncurrent_version_expiration_days` (30 by default),
+or never when it is `null`, and incomplete multipart uploads are aborted
+after 7 days.
+
+**An archive.** Set `noncurrent_version_expiration_days` to `null` to keep
+every version of every object, for a bucket whose history is the point, such
+as a mirror of a repository. Every overwrite and delete then stays stored,
+and billed, until an administrator removes it.
 
 **Short-lived data.** Set `current_object_expiration_days` to expire current
 objects too, for data that is copied elsewhere at once, such as the outputs of
-ephemeral tasks. Old versions still expire after
-`noncurrent_version_expiration_days`.
+ephemeral tasks. On a versioned bucket, expiring a current object only hides
+it behind a delete marker: its data is removed when the old version expires
+after `noncurrent_version_expiration_days`. With that set to `null`, nothing
+is ever removed, so don't combine the two for short-lived data.
 
 `prevent_destroy` is hard-coded: a `terraform destroy` of the stack keeps
 the bucket and its objects, by design. Who may read and write the objects is
@@ -126,8 +134,8 @@ No modules.
 | name | Name of the bucket, for example `acme-chess-bot-records`. Also the value of its `Name` tag. | `string` | n/a | yes |
 | access | Who may reach the bucket's objects and change its configuration. `null` keeps the<br/>policy to the TLS rule. With it, every statement is a deny matched on<br/>`aws:PrincipalArn` (exact ARNs, no wildcards), so it bounds what IAM allows and<br/>grants nothing:<br/><br/>- `admin_principal_arns`: may do anything, the bucket's configuration and policy<br/>  included. List the owner's break-glass principals and the role that applies<br/>  this bucket, or its next apply cannot update the policy.<br/>- `writers`: prefix => principals that may add or overwrite objects under that<br/>  prefix (`""` is the whole bucket). Writers do not read, and only the admins<br/>  delete, restore or replicate objects.<br/>- `readers`: prefix => principals that may read objects under that prefix.<br/>- `listers`: principals that may list the bucket, and so check it exists<br/>  (`HeadBucket` is authorized as `s3:ListBucket`), without reading or writing<br/>  objects: the role that plans this bucket, whose refresh calls `HeadBucket`.<br/><br/>Anyone in `access` may list the bucket; nobody else may. A prefix is `""` or ends in<br/>`/`, and no two prefixes of one map overlap. | <pre>object({<br/>    admin_principal_arns = list(string)<br/>    writers              = optional(map(list(string)), {})<br/>    readers              = optional(map(list(string)), {})<br/>    listers              = optional(list(string), [])<br/>  })</pre> | `null` | no |
 | component | Value of the `Component` tag on the bucket. | `string` | `"private-bucket"` | no |
-| current\_object\_expiration\_days | Expire current objects this many days after they are written, for short-lived data such as task results. `null` keeps them forever. | `number` | `null` | no |
-| noncurrent\_version\_expiration\_days | Overwritten and deleted object versions are kept this many days before they expire. | `number` | `30` | no |
+| current\_object\_expiration\_days | Expire current objects this many days after they are written, for short-lived data such as task results. `null` keeps them forever. The bucket is versioned, so the data itself is removed only when the expired object's old version expires (`noncurrent_version_expiration_days`). | `number` | `null` | no |
+| noncurrent\_version\_expiration\_days | Overwritten and deleted object versions are kept this many days before they expire. `null` keeps every version forever. | `number` | `30` | no |
 
 ## Outputs
 

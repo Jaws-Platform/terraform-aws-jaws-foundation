@@ -13,18 +13,18 @@ variable "name" {
 }
 
 variable "noncurrent_version_expiration_days" {
-  description = "Overwritten and deleted object versions are kept this many days before they expire."
+  description = "Overwritten and deleted object versions are kept this many days before they expire. `null` keeps every version forever."
   type        = number
   default     = 30
 
   validation {
-    condition     = var.noncurrent_version_expiration_days >= 1 && floor(var.noncurrent_version_expiration_days) == var.noncurrent_version_expiration_days
-    error_message = "noncurrent_version_expiration_days must be a positive integer."
+    condition     = var.noncurrent_version_expiration_days == null || (try(var.noncurrent_version_expiration_days >= 1, false) && try(floor(var.noncurrent_version_expiration_days) == var.noncurrent_version_expiration_days, false))
+    error_message = "noncurrent_version_expiration_days must be a positive integer or null."
   }
 }
 
 variable "current_object_expiration_days" {
-  description = "Expire current objects this many days after they are written, for short-lived data such as task results. `null` keeps them forever."
+  description = "Expire current objects this many days after they are written, for short-lived data such as task results. `null` keeps them forever. The bucket is versioned, so the data itself is removed only when the expired object's old version expires (`noncurrent_version_expiration_days`)."
   type        = number
   default     = null
 
