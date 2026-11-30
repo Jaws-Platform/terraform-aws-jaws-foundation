@@ -99,6 +99,11 @@ variable "admin_sessions" {
   }
 
   validation {
+    condition     = alltrue([for k in keys(var.admin_sessions) : can(regex("^arn:aws:iam::[0-9]{12}:role/", k))])
+    error_message = "every admin_sessions key must be a role ARN; an IAM user's or root's aws:userid has no `:<name>` part, so the check would lock it out."
+  }
+
+  validation {
     condition     = alltrue([for k, v in var.admin_sessions : length(v) > 0])
     error_message = "every admin_sessions entry must list at least one session name; an empty list would lock the role out."
   }

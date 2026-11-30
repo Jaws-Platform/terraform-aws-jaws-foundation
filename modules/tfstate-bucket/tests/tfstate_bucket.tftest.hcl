@@ -533,3 +533,31 @@ run "rejects_sessions_in_tls_only_mode" {
 
   expect_failures = [var.admin_sessions]
 }
+
+run "rejects_session_for_a_user" {
+  command = plan
+
+  variables {
+    owners_only          = true
+    admin_principal_arns = ["arn:aws:iam::123456789012:user/admin"]
+    admin_sessions = {
+      "arn:aws:iam::123456789012:user/admin" = ["owner-one"]
+    }
+  }
+
+  expect_failures = [var.admin_sessions]
+}
+
+run "rejects_session_for_root" {
+  command = plan
+
+  variables {
+    owners_only          = true
+    admin_principal_arns = ["arn:aws:iam::123456789012:root"]
+    admin_sessions = {
+      "arn:aws:iam::123456789012:root" = ["owner-one"]
+    }
+  }
+
+  expect_failures = [var.admin_sessions]
+}
