@@ -76,6 +76,11 @@ run "lifecycle_defaults" {
     )
     error_message = "rule 1 must abort incomplete multipart uploads after 7 days, for every key"
   }
+
+  assert {
+    condition     = [for r in aws_s3_bucket_lifecycle_configuration.this.rule : r.id] == ["expire-noncurrent-versions", "abort-incomplete-multipart-uploads"]
+    error_message = "by default the lifecycle is exactly these two rules, in this order"
+  }
 }
 
 run "lifecycle_custom" {
@@ -191,6 +196,17 @@ run "expires_current_objects" {
       if r.id == "expire-current-objects" && r.status == "Enabled" && r.expiration[0].days == 7 && r.filter[0].prefix == ""
     ]) == 1
     error_message = "current objects expire after current_object_expiration_days"
+  }
+
+  # The rules are an ordered list in the provider: a different order is an
+  # in-place update of every bucket that sets a current expiry.
+  assert {
+    condition = [for r in aws_s3_bucket_lifecycle_configuration.this.rule : r.id] == [
+      "expire-noncurrent-versions",
+      "expire-current-objects",
+      "abort-incomplete-multipart-uploads",
+    ]
+    error_message = "the rules keep their order: noncurrent versions, current objects, multipart uploads"
   }
 }
 
