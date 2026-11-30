@@ -20,6 +20,28 @@ mock_provider "aws" {
   }
 }
 
+override_resource {
+  override_during = plan
+  target          = aws_identitystore_user.this["bob"]
+  values = {
+    id          = "d-0123456789/bbbbbbbbbb-11111111-2222-3333-4444-555555555555"
+    user_id     = "bbbbbbbbbb-11111111-2222-3333-4444-555555555555"
+    region      = "us-east-1"
+    user_status = "ENABLED"
+  }
+}
+
+override_resource {
+  override_during = plan
+  target          = aws_ssoadmin_permission_set.this["read_only"]
+  values = {
+    id           = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-fedcba9876543210,arn:aws:sso:::instance/ssoins-0123456789abcdef"
+    arn          = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-fedcba9876543210"
+    region       = "us-east-1"
+    created_date = "2026-01-01T00:00:00Z"
+  }
+}
+
 override_data {
   override_during = plan
   target          = data.aws_iam_roles.provisioned["administrator"]
@@ -93,9 +115,20 @@ run "two_users_two_sets_assignments_across_accounts" {
     condition = alltrue([
       for k, a in aws_ssoadmin_account_assignment.this :
       a.principal_id == aws_identitystore_user.this[split("|", k)[0]].user_id &&
+      a.permission_set_arn == aws_ssoadmin_permission_set.this[split("|", k)[1]].arn &&
       a.principal_type == "USER" && a.target_type == "AWS_ACCOUNT" && a.target_id == split("|", k)[2]
     ])
     error_message = "each assignment must target its user and account"
+  }
+
+  assert {
+    condition     = aws_ssoadmin_account_assignment.this["bob|read_only|222222222222"].principal_id == "bbbbbbbbbb-11111111-2222-3333-4444-555555555555" && aws_ssoadmin_account_assignment.this["alice|read_only|222222222222"].principal_id == "90676d2e5d-11111111-2222-3333-4444-555555555555"
+    error_message = "each assignment must carry its own user's ID"
+  }
+
+  assert {
+    condition     = aws_ssoadmin_account_assignment.this["bob|read_only|222222222222"].permission_set_arn == "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-fedcba9876543210" && aws_ssoadmin_account_assignment.this["alice|administrator|111111111111"].permission_set_arn == "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef"
+    error_message = "each assignment must carry its own permission set's ARN"
   }
 
   assert {
@@ -136,6 +169,15 @@ run "each_set_takes_its_name_duration_and_policies" {
   }
 
   assert {
+    condition = alltrue([
+      for k, a in aws_ssoadmin_managed_policy_attachment.this :
+      a.permission_set_arn == aws_ssoadmin_permission_set.this[split("|", k)[0]].arn &&
+      a.managed_policy_arn == join("|", slice(split("|", k), 1, length(split("|", k))))
+    ]) && aws_ssoadmin_managed_policy_attachment.this["read_only|arn:aws:iam::aws:policy/ReadOnlyAccess"].permission_set_arn == "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-fedcba9876543210"
+    error_message = "each attachment must target its own set and policy"
+  }
+
+  assert {
     condition     = aws_ssoadmin_permission_set.this["read_only"].tags == tomap({ Component = "identity-center-access" })
     error_message = "permission sets must carry the Component tag"
   }
@@ -147,6 +189,11 @@ run "inline_policy_only_where_given" {
   assert {
     condition     = keys(aws_ssoadmin_permission_set_inline_policy.this) == ["read_only"]
     error_message = "only read_only has an inline policy"
+  }
+
+  assert {
+    condition     = aws_ssoadmin_permission_set_inline_policy.this["read_only"].permission_set_arn == "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-fedcba9876543210" && aws_ssoadmin_permission_set_inline_policy.this["read_only"].inline_policy == var.permission_sets["read_only"].inline_policy
+    error_message = "the inline policy must target read_only's set and carry its policy"
   }
 }
 
@@ -163,6 +210,13 @@ run "outputs" {
   assert {
     condition     = output.role_name_patterns["read_only"] == "^AWSReservedSSO_ReadOnlyAccess_[0-9a-f]+$"
     error_message = "role_name_patterns must match the set's role"
+  }
+
+  assert {
+    condition = alltrue([
+      for k, r in data.aws_iam_roles.provisioned : r.path_prefix == "/aws-reserved/sso.amazonaws.com/"
+    ]) && data.aws_iam_roles.provisioned["read_only"].name_regex == "^AWSReservedSSO_ReadOnlyAccess_[0-9a-f]+$" && data.aws_iam_roles.provisioned["administrator"].name_regex == "^AWSReservedSSO_AdministratorAccess_[0-9a-f]+$"
+    error_message = "each role lookup must match its own set's role under the reserved path"
   }
 
   assert {
