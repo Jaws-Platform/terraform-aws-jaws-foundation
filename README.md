@@ -51,6 +51,7 @@ The root module creates the first three in one call. `private-bucket` and
 | [`private-bucket`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest/submodules/private-bucket) | A versioned, encrypted, TLS-only, never-destroyed S3 bucket for data that must outlive the stack that writes it, with optional expiry for short-lived objects. |
 | [`service-linked-role`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest/submodules/service-linked-role) | One IAM service-linked role, such as `AWSServiceRoleForEC2Spot`, created up front so that a role without `iam:CreateServiceLinkedRole` can use the service. Never destroyed; an existing role is imported. |
 | [`identity-center-access`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest/submodules/identity-center-access) | One IAM Identity Center user with one permission set in one or more accounts: console and CLI access through `aws sso login`, with one-hour credentials and no IAM user. |
+| [`alternate-contacts`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws/latest/submodules/alternate-contacts) | The billing, security and operations alternate contacts of the management account and its member accounts, one per account and type, from the management account's credentials. Contact details stay out of the outputs. |
 
 ## Usage
 
