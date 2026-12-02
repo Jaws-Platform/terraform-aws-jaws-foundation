@@ -70,7 +70,7 @@ provider "aws" {
 
 module "foundation" {
   source  = "Jaws-Platform/jaws-foundation/aws"
-  version = "0.4.0" # x-release-please-version
+  version = "0.5.0" # x-release-please-version
 
   name_root    = "acme"
   organization = "acme"
@@ -106,7 +106,7 @@ and tags its resources the same way, with `context` on its own:
 ```hcl
 module "context" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/context"
-  version = "0.4.0" # x-release-please-version
+  version = "0.5.0" # x-release-please-version
 
   name_root    = "acme"
   organization = "acme"

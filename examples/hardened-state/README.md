@@ -28,7 +28,7 @@ address:
 ```hcl
 module "foundation" {
   source  = "Jaws-Platform/jaws-foundation/aws"
-  version = "0.4.0" # x-release-please-version
+  version = "0.5.0" # x-release-please-version
 
   # ... names and tags as in the basic example ...
 
