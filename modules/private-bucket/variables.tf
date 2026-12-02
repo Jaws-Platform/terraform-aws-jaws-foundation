@@ -108,3 +108,61 @@ variable "access" {
     error_message = "Two prefixes of access.writers, or of access.readers, overlap: one would bypass the other's principals."
   }
 }
+
+variable "cloudfront_readers" {
+  description = <<-EOT
+    CloudFront distributions that may read named folders of the bucket. Each entry
+    gives one distribution (`distribution_arn`, exact, no wildcards) `s3:GetObject`
+    on the objects under its `prefixes`, and `s3:ListBucket` limited by `s3:prefix`
+    to the same folders, so it can neither read another folder nor list the bucket
+    root. A prefix ends in `/`, such as `documents/formation/`; `""` and `/` (the
+    whole bucket) are not allowed, and no two prefixes of one entry overlap.
+
+    The distribution must reach the bucket through an origin access control: the
+    statements are allows for the `cloudfront.amazonaws.com` service principal,
+    conditioned on `AWS:SourceArn`, and are the only grant a service principal has.
+    They can't be combined with `access` yet: its fences match `aws:PrincipalArn`,
+    which a CloudFront request doesn't carry.
+  EOT
+  type = list(object({
+    distribution_arn = string
+    prefixes         = list(string)
+  }))
+  default = []
+
+  validation {
+    condition = (
+      alltrue([for r in var.cloudfront_readers : can(regex("^arn:aws:cloudfront::[0-9]{12}:distribution/[A-Z0-9]+$", r.distribution_arn))]) &&
+      length(distinct([for r in var.cloudfront_readers : r.distribution_arn])) == length(var.cloudfront_readers)
+    )
+    error_message = "Every cloudfront_readers distribution_arn must be a full distribution ARN such as arn:aws:cloudfront::123456789012:distribution/E1234567890ABC, without wildcards, and no distribution may appear twice."
+  }
+
+  validation {
+    condition     = alltrue([for r in var.cloudfront_readers : length(r.prefixes) > 0])
+    error_message = "Every cloudfront_readers entry must name at least one prefix."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for r in var.cloudfront_readers : [
+        for prefix in r.prefixes : can(regex("^[A-Za-z0-9!_.*'()=-]+(/[A-Za-z0-9!_.*'()=-]+)*/$", prefix))
+      ]
+    ]))
+    error_message = "Every cloudfront_readers prefix must be a key prefix ending in /, such as documents/formation/; the whole bucket (\"\" or \"/\") is not allowed."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for r in var.cloudfront_readers : [
+        for i, a in r.prefixes : [for j, b in r.prefixes : i == j || !startswith(b, a)]
+      ]
+    ]))
+    error_message = "Two prefixes of one cloudfront_readers entry overlap, or are repeated: name the outer folder only."
+  }
+
+  validation {
+    condition     = length(var.cloudfront_readers) == 0 || var.access == null
+    error_message = "cloudfront_readers can't be combined with access yet: access's fences match aws:PrincipalArn, which a CloudFront request doesn't carry."
+  }
+}

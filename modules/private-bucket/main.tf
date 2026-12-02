@@ -236,9 +236,40 @@ locals {
     ],
   )
 
+  # Allows for CloudFront (origin access control): each distribution reads, and
+  # lists, only under its own folders. The trailing slash of every prefix keeps
+  # a folder apart from its siblings (documents/form/ is not documents/formation/).
+  cloudfront_statements = flatten([
+    for i, r in var.cloudfront_readers : [
+      {
+        Sid       = "AllowCloudFrontRead${i}"
+        Effect    = "Allow"
+        Principal = { Service = "cloudfront.amazonaws.com" }
+        Action    = "s3:GetObject"
+        Resource  = [for p in sort(r.prefixes) : "${local.bucket_arn}/${p}*"]
+        Condition = { StringEquals = { "AWS:SourceArn" = r.distribution_arn } }
+      },
+      {
+        Sid       = "AllowCloudFrontList${i}"
+        Effect    = "Allow"
+        Principal = { Service = "cloudfront.amazonaws.com" }
+        Action    = "s3:ListBucket"
+        Resource  = local.bucket_arn
+        Condition = {
+          StringEquals = { "AWS:SourceArn" = r.distribution_arn }
+          StringLike   = { "s3:prefix" = [for p in sort(r.prefixes) : "${p}*"] }
+        }
+      },
+    ]
+  ])
+
   bucket_policy = {
-    Version   = "2012-10-17"
-    Statement = concat([local.insecure_transport], [for st in local.hardened_statements : st if local.hardened])
+    Version = "2012-10-17"
+    Statement = concat(
+      [local.insecure_transport],
+      [for st in local.hardened_statements : st if local.hardened],
+      local.cloudfront_statements,
+    )
   }
 }
 
