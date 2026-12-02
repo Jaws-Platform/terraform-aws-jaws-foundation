@@ -57,7 +57,7 @@ forget rather than delete, is the caller's choice.
 ```hcl
 module "alternate_contacts" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/alternate-contacts"
-  version = "0.5.0" # x-release-please-version
+  version = "0.6.0" # x-release-please-version
 
   contacts = {
     "production/security" = {
