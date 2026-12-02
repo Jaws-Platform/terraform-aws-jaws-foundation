@@ -470,6 +470,45 @@ run "rejects_a_slash_as_the_root" {
   expect_failures = [var.cloudfront_readers]
 }
 
+run "rejects_wildcard_prefixes_star_folder" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["*/"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
+run "rejects_wildcard_prefixes_trailing_star" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["documents*/"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
+run "rejects_wildcard_prefixes_no_trailing_slash" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["documents"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
 run "rejects_overlapping_reader_prefixes" {
   command = plan
 

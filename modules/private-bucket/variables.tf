@@ -115,8 +115,8 @@ variable "cloudfront_readers" {
     gives one distribution (`distribution_arn`, exact, no wildcards) `s3:GetObject`
     on the objects under its `prefixes`, and `s3:ListBucket` limited by `s3:prefix`
     to the same folders, so it can neither read another folder nor list the bucket
-    root. A prefix ends in `/`, such as `documents/formation/`; `""` and `/` (the
-    whole bucket) are not allowed, and no two prefixes of one entry overlap.
+    root. A prefix ends in `/`, such as `documents/formation/`; wildcards (`*`, `?`),
+    `""` and `/` (the whole bucket) are not allowed, and no two prefixes of one entry overlap.
 
     The distribution must reach the bucket through an origin access control: the
     statements are allows for the `cloudfront.amazonaws.com` service principal,
@@ -146,10 +146,10 @@ variable "cloudfront_readers" {
   validation {
     condition = alltrue(flatten([
       for r in var.cloudfront_readers : [
-        for prefix in r.prefixes : can(regex("^[A-Za-z0-9!_.*'()=-]+(/[A-Za-z0-9!_.*'()=-]+)*/$", prefix))
+        for prefix in r.prefixes : can(regex("^[A-Za-z0-9!_.'()=-]+(/[A-Za-z0-9!_.'()=-]+)*/$", prefix))
       ]
     ]))
-    error_message = "Every cloudfront_readers prefix must be a key prefix ending in /, such as documents/formation/; the whole bucket (\"\" or \"/\") is not allowed."
+    error_message = "Every cloudfront_readers prefix must be a key prefix ending in /, such as documents/formation/. Wildcards (* and ?) aren't allowed, because the prefix becomes an IAM resource in an Allow; the whole bucket (\"\" or \"/\") isn't allowed either."
   }
 
   validation {
