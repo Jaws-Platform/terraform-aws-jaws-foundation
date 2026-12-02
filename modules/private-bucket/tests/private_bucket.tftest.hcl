@@ -412,6 +412,10 @@ run "two_cloudfront_readers" {
         "AllowCloudFrontRead0", "AllowCloudFrontList0",
         "AllowCloudFrontRead1", "AllowCloudFrontList1",
       ] &&
+      [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontRead0"][0].Resource == ["arn:aws:s3:::acme-technologies-rusty-chess-records/documents/compliance/*", "arn:aws:s3:::acme-technologies-rusty-chess-records/documents/formation/*"] &&
+      [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontRead0"][0].Condition.StringEquals["AWS:SourceArn"] == "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC" &&
+      [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontList0"][0].Condition.StringLike["s3:prefix"] == ["documents/compliance/*", "documents/formation/*"] &&
+      [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontList0"][0].Condition.StringEquals["AWS:SourceArn"] == "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC" &&
       [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontRead1"][0].Resource == ["arn:aws:s3:::acme-technologies-rusty-chess-records/equity/*"] &&
       [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontRead1"][0].Condition.StringEquals["AWS:SourceArn"] == "arn:aws:cloudfront::123456789012:distribution/E0987654321XYZ" &&
       [for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontList1"][0].Condition.StringLike["s3:prefix"] == ["equity/*"] &&
@@ -432,14 +436,10 @@ run "sibling_prefixes_stay_apart" {
   }
 
   assert {
-    condition = !strcontains(jsonencode(jsondecode(aws_s3_bucket_policy.this.policy).Statement), "documents/formation") && alltrue([
-      for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement :
-      s.Sid == "AllowCloudFrontRead0" ? (
-        s.Resource == ["arn:aws:s3:::acme-technologies-rusty-chess-records/documents/form/*"]
-        ) : s.Sid == "AllowCloudFrontList0" ? (
-        s.Condition.StringLike["s3:prefix"] == ["documents/form/*"]
-      ) : true
-    ])
+    condition = (
+      one([for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontRead0"]).Resource == ["arn:aws:s3:::acme-technologies-rusty-chess-records/documents/form/*"] &&
+      one([for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Sid == "AllowCloudFrontList0"]).Condition.StringLike["s3:prefix"] == ["documents/form/*"]
+    )
     error_message = "a trailing slash keeps documents/form/ from matching documents/formation/"
   }
 }
@@ -496,7 +496,7 @@ run "rejects_wildcard_prefixes_trailing_star" {
   expect_failures = [var.cloudfront_readers]
 }
 
-run "rejects_wildcard_prefixes_no_trailing_slash" {
+run "rejects_a_prefix_without_a_trailing_slash" {
   command = plan
 
   variables {
@@ -507,6 +507,71 @@ run "rejects_wildcard_prefixes_no_trailing_slash" {
   }
 
   expect_failures = [var.cloudfront_readers]
+}
+
+run "rejects_wildcard_prefixes_a_question_mark" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["doc?/"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
+run "rejects_dot_segments_up" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["../"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
+run "rejects_dot_segments_here" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["./"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
+run "rejects_dot_segments_inside" {
+  command = plan
+
+  variables {
+    cloudfront_readers = [{
+      distribution_arn = "arn:aws:cloudfront::123456789012:distribution/E1234567890ABC"
+      prefixes         = ["documents/../x/"]
+    }]
+  }
+
+  expect_failures = [var.cloudfront_readers]
+}
+
+run "null_readers_mean_none" {
+  command = plan
+
+  variables {
+    cloudfront_readers = null
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_s3_bucket_policy.this.policy).Statement) == 1
+    error_message = "an explicit null is the empty list"
+  }
 }
 
 run "rejects_overlapping_reader_prefixes" {

@@ -284,7 +284,7 @@ resource "aws_s3_bucket_policy" "this" {
   lifecycle {
     precondition {
       condition     = length(jsonencode(local.bucket_policy)) <= 20480
-      error_message = "the bucket policy exceeds S3's 20 KB limit; name fewer prefixes or principals in access."
+      error_message = "the bucket policy exceeds S3's 20 KB limit; name fewer prefixes or principals in access, or fewer readers or folders in cloudfront_readers."
     }
   }
 }

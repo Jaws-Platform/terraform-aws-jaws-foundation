@@ -48,7 +48,7 @@ variable "component" {
 variable "access" {
   description = <<-EOT
     Who may reach the bucket's objects and change its configuration. `null` keeps the
-    policy to the TLS rule. With it, every statement is a deny matched on
+    policy to the TLS rule (and `cloudfront_readers`' allows, when set). With it, every statement is a deny matched on
     `aws:PrincipalArn` (exact ARNs, no wildcards), so it bounds what IAM allows and
     grants nothing:
 
@@ -115,8 +115,10 @@ variable "cloudfront_readers" {
     gives one distribution (`distribution_arn`, exact, no wildcards) `s3:GetObject`
     on the objects under its `prefixes`, and `s3:ListBucket` limited by `s3:prefix`
     to the same folders, so it can neither read another folder nor list the bucket
-    root. A prefix ends in `/`, such as `documents/formation/`; wildcards (`*`, `?`),
-    `""` and `/` (the whole bucket) are not allowed, and no two prefixes of one entry overlap.
+    root. A prefix is made of letters, digits and `! _ . ' ( ) = -`, with `/` between
+    segments and at the end, such as `documents/formation/`; wildcards (`*`, `?`),
+    `.` and `..` segments, `""` and `/` (the whole bucket) are not allowed, and no two
+    prefixes of one entry overlap.
 
     The distribution must reach the bucket through an origin access control: the
     statements are allows for the `cloudfront.amazonaws.com` service principal,
@@ -128,7 +130,8 @@ variable "cloudfront_readers" {
     distribution_arn = string
     prefixes         = list(string)
   }))
-  default = []
+  default  = []
+  nullable = false
 
   validation {
     condition = (
@@ -149,7 +152,16 @@ variable "cloudfront_readers" {
         for prefix in r.prefixes : can(regex("^[A-Za-z0-9!_.'()=-]+(/[A-Za-z0-9!_.'()=-]+)*/$", prefix))
       ]
     ]))
-    error_message = "Every cloudfront_readers prefix must be a key prefix ending in /, such as documents/formation/. Wildcards (* and ?) aren't allowed, because the prefix becomes an IAM resource in an Allow; the whole bucket (\"\" or \"/\") isn't allowed either."
+    error_message = "Every cloudfront_readers prefix must be a key prefix ending in /, such as documents/formation/, made of letters, digits and ! _ . ' ( ) = - with / between segments. Wildcards (* and ?) aren't allowed, because the prefix becomes an IAM resource in an Allow; the whole bucket (\"\" or \"/\") isn't allowed either."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for r in var.cloudfront_readers : [
+        for prefix in r.prefixes : !can(regex("(^|/)\\.\\.?/", prefix))
+      ]
+    ]))
+    error_message = "A cloudfront_readers prefix must not contain a . or .. folder segment."
   }
 
   validation {
