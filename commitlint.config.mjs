@@ -24,6 +24,7 @@ export const TYPES = [
 // CONTRIBUTING.md mirrors this object, in the same order; `npm test` fails if
 // the two drift apart.
 export const SCOPES = {
+  "alternate-contacts": "The alternate-contacts module in modules/alternate-contacts",
   context: "The context module in modules/context",
   "identity-center-access": "The identity-center-access module in modules/identity-center-access",
   "private-bucket": "The private-bucket module in modules/private-bucket",

@@ -55,6 +55,7 @@ Every commit names exactly one of this repository's scopes. They are `SCOPES` in
 
 | Scope | Covers |
 | --- | --- |
+| `alternate-contacts` | The `alternate-contacts` module in `modules/alternate-contacts` |
 | `context` | The `context` module in `modules/context` |
 | `identity-center-access` | The `identity-center-access` module in `modules/identity-center-access` |
 | `private-bucket` | The `private-bucket` module in `modules/private-bucket` |
