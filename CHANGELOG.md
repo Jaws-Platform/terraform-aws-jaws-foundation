@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/compare/v0.4.0...v0.5.0) (2026-12-02)
+
+
+### Features
+
+* **alternate-contacts:** add a module for aws account alternate contacts ([#26](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/issues/26)) ([3f21a3e](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/commit/3f21a3e9d5a762285f609252849c844356f8b3d2))
+
 ## [0.4.0](https://github.com/Jaws-Platform/terraform-aws-jaws-foundation/compare/v0.3.0...v0.4.0) (2026-11-30)
 
 
